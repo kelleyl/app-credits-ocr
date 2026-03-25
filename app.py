@@ -135,6 +135,10 @@ class CreditsOcr(ClamsApp):
 
         new_view: View = mmif.new_view()
         self.sign_view(new_view, parameters)
+        new_view.new_contain(
+            AnnotationTypes.TimePoint,
+            document=video_doc.id,
+            timeUnit='frames')
         new_view.new_contain(DocumentTypes.TextDocument)
         new_view.new_contain(AnnotationTypes.Alignment)
 
@@ -196,18 +200,38 @@ class CreditsOcr(ClamsApp):
             images = vdh.extract_frames_as_images(
                 video_doc, frame_numbers, as_PIL=True)
 
-            # Phase 1: OCR each frame
+            # Phase 1: OCR each frame, creating per-frame annotations
             ocr_results = []
             for i, image in enumerate(
                     tqdm.tqdm(images, desc="OCR", leave=False)):
                 try:
                     result = self.vlm_image(image, ocr_prompt, max_new_tokens)
-                    ocr_results.append(result)
                     self.logger.debug(
                         f"Frame {frame_numbers[i]}: {result[:100]}...")
                 except Exception as e:
                     self.logger.error(
                         f"OCR error on frame {frame_numbers[i]}: {e}")
+                    continue
+
+                ocr_results.append(result)
+
+                # TimePoint for this frame
+                tp = new_view.new_annotation(AnnotationTypes.TimePoint)
+                tp.add_property("timePoint", frame_numbers[i])
+
+                # TextDocument with raw OCR result
+                td = new_view.new_textdocument(
+                    text=result,
+                    document=video_doc.id,
+                    origin=timeframe.long_id,
+                    provenance='derived',
+                    mime='text/plain'
+                )
+
+                # Alignment: TimePoint -> TextDocument
+                al = new_view.new_annotation(AnnotationTypes.Alignment)
+                al.add_property("source", tp.long_id)
+                al.add_property("target", td.long_id)
 
             if not ocr_results:
                 self.logger.warning(
@@ -225,7 +249,7 @@ class CreditsOcr(ClamsApp):
                 self.logger.error(f"Deduplication error: {e}")
                 deduplicated = combined
 
-            # Create TextDocument with structured JSON credits
+            # Final TextDocument with structured JSON credits
             text_doc = new_view.new_textdocument(
                 text=deduplicated,
                 document=video_doc.id,
@@ -234,7 +258,7 @@ class CreditsOcr(ClamsApp):
                 mime='application/json'
             )
 
-            # Create Alignment linking TextDocument back to the TimeFrame
+            # Alignment: origin TimeFrame -> final TextDocument
             alignment = new_view.new_annotation(AnnotationTypes.Alignment)
             alignment.add_property("source", timeframe.long_id)
             alignment.add_property("target", text_doc.long_id)

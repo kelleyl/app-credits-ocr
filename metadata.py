@@ -52,8 +52,14 @@ def appmetadata() -> AppMetadata:
 
     metadata.add_input(DocumentTypes.VideoDocument)
     metadata.add_input(AnnotationTypes.TimeFrame)
-    metadata.add_output(DocumentTypes.TextDocument)
-    metadata.add_output(AnnotationTypes.Alignment)
+    metadata.add_output(AnnotationTypes.TimePoint,
+                        description='One per sampled frame within a credits TimeFrame.')
+    metadata.add_output(DocumentTypes.TextDocument,
+                        description='Per-frame OCR result (text/plain) or final '
+                                    'deduplicated credits (application/json).')
+    metadata.add_output(AnnotationTypes.Alignment,
+                        description='Links TimePoints to per-frame TextDocuments, '
+                                    'and final TextDocument to origin TimeFrame.')
 
     metadata.add_parameter(
         name='label', type='string', default='Credits',
